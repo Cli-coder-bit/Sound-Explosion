@@ -1,0 +1,334 @@
+
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SOUND EXPLOSION</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #050510;
+  color: white;
+  font-family: Arial, sans-serif;
+  overflow: hidden;
+}
+
+header {
+  position: absolute;
+  top: 15px;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  z-index: 5;
+  pointer-events: none;
+}
+
+h1 {
+  font-size: 30px;
+  letter-spacing: 5px;
+  margin: 0;
+  color: #00f7ff;
+  text-shadow: 0 0 20px #00eaff;
+}
+
+#visualizer {
+  width: 100vw;
+  height: 100vh;
+  display: block;
+}
+
+.controls {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(95%, 650px);
+  padding: 15px;
+  background: #101020dd;
+  border: 1px solid #4545ff;
+  border-radius: 18px;
+  text-align: center;
+  z-index: 10;
+  backdrop-filter: blur(12px);
+}
+
+button, select, input {
+  margin: 5px;
+}
+
+button, select {
+  padding: 10px 15px;
+  border: 1px solid #00eaff;
+  border-radius: 10px;
+  background: #11152c;
+  color: white;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #164b65;
+}
+
+#file {
+  max-width: 90%;
+}
+
+#volume {
+  width: 100px;
+}
+
+#songName {
+  color: #00eaff;
+  font-size: 13px;
+  margin: 8px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>SOUND EXPLOSION</h1>
+</header>
+
+<canvas id="visualizer"></canvas>
+
+<div class="controls">
+  <input type="file" id="file" accept="audio/*">
+  <div id="songName">Carica una canzone per iniziare 🎵</div>
+
+  <audio id="audio" controls></audio>
+
+  <div>
+    <button id="play">▶ PLAY</button>
+    <button id="stop">■ STOP</button>
+
+    <select id="mode">
+      <option value="explosion">💥 Explosion</option>
+      <option value="bars">🌈 Rainbow Bars</option>
+      <option value="circle">⭕ Circle</option>
+      <option value="wave">〰 Wave</option>
+      <option value="laser">⚡ Laser</option>
+    </select>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById("visualizer");
+const ctx = canvas.getContext("2d");
+const audio = document.getElementById("audio");
+const file = document.getElementById("file");
+const mode = document.getElementById("mode");
+
+let audioContext;
+let analyser;
+let source;
+let data;
+let particles = [];
+let lastBass = 0;
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener("resize", resize);
+resize();
+
+file.addEventListener("change", () => {
+  const selected = file.files[0];
+  if (!selected) return;
+
+  audio.src = URL.createObjectURL(selected);
+  document.getElementById("songName").textContent =
+    "🎵 " + selected.name;
+
+  if (!audioContext) {
+    audioContext = new AudioContext();
+    analyser = audioContext.createAnalyser();
+    analyser.fftSize = 512;
+
+    source = audioContext.createMediaElementSource(audio);
+    source.connect(analyser);
+    analyser.connect(audioContext.destination);
+
+    data = new Uint8Array(analyser.frequencyBinCount);
+  }
+});
+
+document.getElementById("play").onclick = async () => {
+  if (!audio.src) return;
+  if (audioContext) await audioContext.resume();
+  audio.play();
+};
+
+document.getElementById("stop").onclick = () => {
+  audio.pause();
+  audio.currentTime = 0;
+};
+
+function explosion(x, y, power) {
+  for (let i = 0; i < power; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = Math.random() * 8 + 2;
+
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 1,
+      size: Math.random() * 5 + 2,
+      hue: Math.random() * 360
+    });
+  }
+}
+
+function drawParticles() {
+  particles.forEach((p, i) => {
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vx *= 0.97;
+    p.vy *= 0.97;
+    p.life -= 0.012;
+
+    ctx.globalAlpha = Math.max(0, p.life);
+    ctx.fillStyle = `hsl(${p.hue},100%,60%)`;
+    ctx.shadowBlur = 20;
+    ctx.shadowColor = ctx.fillStyle;
+
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (p.life <= 0) particles.splice(i, 1);
+  });
+
+  ctx.globalAlpha = 1;
+  ctx.shadowBlur = 0;
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  ctx.fillStyle = "rgba(5,5,16,0.22)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  if (!analyser) {
+    drawParticles();
+    return;
+  }
+
+  analyser.getByteFrequencyData(data);
+
+  const width = canvas.width;
+  const height = canvas.height;
+  const centerX = width / 2;
+  const centerY = height / 2;
+
+  const bass = data.slice(0, 15).reduce((a,b) => a+b,0) / 15;
+
+  // Esplosioni sincronizzate con i bassi
+  if (bass > 145 && lastBass <= 145) {
+    explosion(centerX, centerY, 45);
+  }
+  lastBass = bass;
+
+  if (mode.value === "bars") {
+    const barWidth = width / data.length;
+
+    data.forEach((value, i) => {
+      const barHeight = value * 1.5;
+      const hue = i / data.length * 360;
+
+      ctx.fillStyle = `hsl(${hue},100%,55%)`;
+      ctx.shadowBlur = 15;
+      ctx.shadowColor = ctx.fillStyle;
+
+      ctx.fillRect(
+        i * barWidth,
+        height - barHeight,
+        barWidth - 2,
+        barHeight
+      );
+    });
+  }
+
+  if (mode.value === "circle") {
+    data.forEach((value, i) => {
+      const angle = i / data.length * Math.PI * 2;
+      const radius = 100 + value * 0.8;
+
+      const x = centerX + Math.cos(angle) * radius;
+      const y = centerY + Math.sin(angle) * radius;
+
+      ctx.beginPath();
+      ctx.arc(x, y, 3 + value / 35, 0, Math.PI * 2);
+      ctx.fillStyle = `hsl(${i * 2},100%,60%)`;
+      ctx.shadowBlur = 20;
+      ctx.shadowColor = ctx.fillStyle;
+      ctx.fill();
+    });
+  }
+
+  if (mode.value === "wave") {
+    ctx.beginPath();
+
+    data.forEach((value, i) => {
+      const x = i / data.length * width;
+      const y = centerY + (value - 128) * 2.5;
+
+      if (i === 0) ctx.moveTo(x,y);
+      else ctx.lineTo(x,y);
+    });
+
+    ctx.strokeStyle = "#00eeff";
+    ctx.lineWidth = 4;
+    ctx.shadowBlur = 20;
+    ctx.shadowColor = "#00eeff";
+    ctx.stroke();
+  }
+
+  if (mode.value === "laser") {
+    data.forEach((value, i) => {
+      const x = i / data.length * width;
+      const h = value * 2;
+
+      ctx.strokeStyle = `hsl(${i*3},100%,60%)`;
+      ctx.lineWidth = 3;
+      ctx.shadowBlur = 15;
+      ctx.shadowColor = ctx.strokeStyle;
+
+      ctx.beginPath();
+      ctx.moveTo(x, centerY - h);
+      ctx.lineTo(x, centerY + h);
+      ctx.stroke();
+    });
+  }
+
+  if (mode.value === "explosion") {
+    data.forEach((value, i) => {
+      const angle = i / data.length * Math.PI * 2;
+      const radius = 40 + value * 1.5;
+
+      const x = centerX + Math.cos(angle) * radius;
+      const y = centerY + Math.sin(angle) * radius;
+
+      ctx.beginPath();
+      ctx.arc(x, y, 2 + value / 30, 0, Math.PI*2);
+      ctx.fillStyle = `hsl(${i*3},100%,60%)`;
+      ctx.shadowBlur = 20;
+      ctx.shadowColor = ctx.fillStyle;
+      ctx.fill();
+    });
+  }
+
+  drawParticles();
+}
+
+animate();
+</script>
+</body>
+</html>
